@@ -4,8 +4,9 @@ FROM tensorflow/tensorflow:2.15.0 AS trainer
 # Set working directory
 WORKDIR /build
 
-# Install dependencies
-RUN pip install --no-cache-dir flask pandas
+# Copy requirements and install dependencies
+COPY requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy dataset and training script into container
 COPY dataset.csv train.py ./
@@ -20,8 +21,9 @@ FROM tensorflow/tensorflow:2.15.0
 # Set working directory
 WORKDIR /app
 
-# Install dependencies
-RUN pip install --no-cache-dir flask pandas && \
+# Copy requirements and install dependencies
+COPY requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt && \
     apt-get update && \
     apt-get install -y --no-install-recommends curl && \
     apt-get clean && \

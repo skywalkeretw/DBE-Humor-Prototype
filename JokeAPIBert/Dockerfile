@@ -7,17 +7,9 @@ FROM tensorflow/tensorflow:2.15.0
 # Set working directory
 WORKDIR /app
 
-# Install dependencies with no cache to reduce image size
-RUN pip install --no-cache-dir \
-    openpyxl \
-    numpy \
-    pandas \
-    matplotlib \
-    tensorflow-text \
-    flask \
-    Jinja2 \
-    waitress \
-    pyjokes && \
+# Copy requirements and install dependencies
+COPY requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt && \
     apt-get update && \
     apt-get install -y --no-install-recommends curl && \
     apt-get clean && \
