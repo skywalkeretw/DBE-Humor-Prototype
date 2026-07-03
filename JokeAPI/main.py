@@ -1,4 +1,4 @@
-from flask import Flask, render_template, request, escape
+from flask import Flask, render_template, request, escape, current_app
 import json
 import tensorflow as tf
 import pandas as pd
@@ -9,15 +9,45 @@ import pickle
 import sys
 import logging
 
-app = Flask(__name__)
-app.logger.setLevel(logging.INFO)
-
+# Configuration constants
 vocab_size = 10000
 embedding_dim = 16
 max_length = 100
 trunc_type = 'post'
 padding_type = 'post'
 MAX_INPUT_LENGTH = 500
+
+
+class ModelService:
+    """Service class to handle model and tokenizer operations."""
+    
+    def __init__(self, model_path, tokenizer_path):
+        """
+        Initialize the model service.
+        
+        Args:
+            model_path: Path to the trained model
+            tokenizer_path: Path to the tokenizer pickle file
+        """
+        self.model = tf.keras.models.load_model(model_path)
+        with open(tokenizer_path, 'rb') as handle:
+            self.tokenizer = pickle.load(handle)
+    
+    def predict(self, text):
+        """
+        Predict if text is funny.
+        
+        Args:
+            text: Input text to analyze
+            
+        Returns:
+            numpy array: Prediction result
+        """
+        sequences = self.tokenizer.texts_to_sequences([text])
+        padded = pad_sequences(sequences, maxlen=max_length, 
+                             padding=padding_type, truncating=trunc_type)
+        return self.model.predict(padded)
+
 
 def isFunnyTxt(prediction):
     """
@@ -45,111 +75,119 @@ def isFunnyTxt(prediction):
         
         return ret
     except Exception as e:
-        app.logger.error(f'Error in isFunnyTxt: {e}')
+        current_app.logger.error(f'Error in isFunnyTxt: {e}')
         return "Error processing prediction"
 
 
-# http://localhost:8082/isfunny/My%20IQ%20test%20results%20came%20back.%20They%20were%20negative.
-# endpoint to check if a joke passed is funny or not
-@app.route("/isfunny/<joke>")
-def is_joke(joke):
+def create_app(model_path='joke', tokenizer_path='tokenizer.pickle'):
     """
-    API endpoint to check if a joke is funny.
+    Application factory function.
     
     Args:
-        joke: The joke text to analyze
+        model_path: Path to the trained model
+        tokenizer_path: Path to the tokenizer pickle file
         
     Returns:
-        str: Joke with prediction result
+        Flask: Configured Flask application
     """
+    app = Flask(__name__)
+    app.logger.setLevel(logging.INFO)
+    
+    # Initialize model service and attach to app context
     try:
-        # Validate input
-        if not joke or not joke.strip():
-            return "Error: Empty joke provided", 400
-        
-        if len(joke) > MAX_INPUT_LENGTH:
-            return f"Error: Input too long (max {MAX_INPUT_LENGTH} characters)", 400
-        
-        # Sanitize input
-        joke = escape(joke)
-        
-        sentence = [joke]
-        sequences = tokenizer.texts_to_sequences(sentence)
-        padded = pad_sequences(sequences, maxlen=max_length, padding=padding_type, truncating=trunc_type)
-        
-        prediction = model.predict(padded)
-        isFunny = isFunnyTxt(prediction)
-        
-        return f"{joke} : {isFunny}"
-    
+        app.logger.info('Loading model and tokenizer...')
+        app.model_service = ModelService(model_path, tokenizer_path)
+        app.logger.info('Model and tokenizer loaded successfully')
+    except FileNotFoundError as e:
+        app.logger.error(f'Model or tokenizer file not found: {e}')
+        raise
     except Exception as e:
-        app.logger.error(f'Error in is_joke endpoint: {e}')
-        return "Error processing request", 500
-
-
-@app.route('/', methods=['GET', 'POST'])
-@app.route('/home', methods=['GET', 'POST'])
-def home():
-    """
-    Home page with form for joke submission.
+        app.logger.error(f'Error loading model or tokenizer: {e}')
+        raise
     
-    Returns:
-        Rendered template with results or error message
-    """
-    isFunny = ""
-    joke = ""
-    percentage = ""
-    error = None
-
-    if request.method == 'POST':
-        try:
-            joke = request.form.get('joke', '').strip()
+    # http://localhost:8082/isfunny/My%20IQ%20test%20results%20came%20back.%20They%20were%20negative.
+    # endpoint to check if a joke passed is funny or not
+    @app.route("/isfunny/<joke>")
+    def is_joke(joke):
+        """
+        API endpoint to check if a joke is funny.
+        
+        Args:
+            joke: The joke text to analyze
             
+        Returns:
+            str: Joke with prediction result
+        """
+        try:
             # Validate input
-            if not joke:
-                error = 'Please enter some text'
-                return render_template('index.html', joke=joke, isFunny=isFunny, percentage=percentage, error=error)
+            if not joke or not joke.strip():
+                return "Error: Empty joke provided", 400
             
             if len(joke) > MAX_INPUT_LENGTH:
-                error = f'Input too long (max {MAX_INPUT_LENGTH} characters)'
-                return render_template('index.html', joke=joke, isFunny=isFunny, percentage=percentage, error=error)
+                return f"Error: Input too long (max {MAX_INPUT_LENGTH} characters)", 400
             
             # Sanitize input
             joke = escape(joke)
             
-            sentence = [joke]
-            sequences = tokenizer.texts_to_sequences(sentence)
-            padded = pad_sequences(sequences, maxlen=max_length, padding=padding_type, truncating=trunc_type)
-            
-            prediction = model.predict(padded)
-            percentage = prediction[0][0] * 100
+            prediction = current_app.model_service.predict(joke)
             isFunny = isFunnyTxt(prediction)
             
+            return f"{joke} : {isFunny}"
+        
         except Exception as e:
-            app.logger.error(f'Error processing joke: {e}')
-            error = 'Error processing request. Please try again.'
+            current_app.logger.error(f'Error in is_joke endpoint: {e}')
+            return "Error processing request", 500
+
+    @app.route('/', methods=['GET', 'POST'])
+    @app.route('/home', methods=['GET', 'POST'])
+    def home():
+        """
+        Home page with form for joke submission.
+        
+        Returns:
+            Rendered template with results or error message
+        """
+        isFunny = ""
+        joke = ""
+        percentage = ""
+        error = None
+
+        if request.method == 'POST':
+            try:
+                joke = request.form.get('joke', '').strip()
+                
+                # Validate input
+                if not joke:
+                    error = 'Please enter some text'
+                    return render_template('index.html', joke=joke, isFunny=isFunny, 
+                                         percentage=percentage, error=error)
+                
+                if len(joke) > MAX_INPUT_LENGTH:
+                    error = f'Input too long (max {MAX_INPUT_LENGTH} characters)'
+                    return render_template('index.html', joke=joke, isFunny=isFunny, 
+                                         percentage=percentage, error=error)
+                
+                # Sanitize input
+                joke = escape(joke)
+                
+                prediction = current_app.model_service.predict(joke)
+                percentage = prediction[0][0] * 100
+                isFunny = isFunnyTxt(prediction)
+                
+            except Exception as e:
+                current_app.logger.error(f'Error processing joke: {e}')
+                error = 'Error processing request. Please try again.'
+        
+        return render_template('index.html', joke=joke, isFunny=isFunny, 
+                             percentage=percentage, error=error)
     
-    return render_template('index.html', joke=joke, isFunny=isFunny, percentage=percentage, error=error)
+    return app
 
 
 if __name__ == '__main__':
     try:
-        global model
-        app.logger.info('Loading model...')
-        model = tf.keras.models.load_model('joke')
-        app.logger.info('Model loaded successfully')
-
-        global tokenizer
-        app.logger.info('Loading tokenizer...')
-        with open('tokenizer.pickle', 'rb') as handle:
-            tokenizer = pickle.load(handle)
-        app.logger.info('Tokenizer loaded successfully')
-        
-    except FileNotFoundError as e:
-        app.logger.error(f'Model or tokenizer file not found: {e}')
-        sys.exit(1)
+        app = create_app()
+        app.run(debug=False, host='0.0.0.0', port=8080)
     except Exception as e:
-        app.logger.error(f'Error loading model or tokenizer: {e}')
+        print(f'Failed to start application: {e}')
         sys.exit(1)
-
-    app.run(debug=False, host='0.0.0.0', port=8080)
