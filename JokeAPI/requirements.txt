@@ -1,0 +1,4 @@
+flask==3.0.0
+pandas==2.1.4
+tensorflow==2.15.0
+numpy==1.26.2
