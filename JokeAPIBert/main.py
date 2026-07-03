@@ -12,15 +12,7 @@ import tensorflow_hub as hub
 import tensorflow_text as text
 
 import pyjokes
-
-
-# Configuration constants
-vocab_size = 10000
-embedding_dim = 16
-max_length = 100
-trunc_type = 'post'
-padding_type = 'post'
-MAX_INPUT_LENGTH = 500
+from config import config
 
 
 class ModelService:
@@ -73,19 +65,23 @@ class ModelService:
             return "Interesting!", "🤔"
 
 
-def create_app(model_path='/model', answers_path='answers.json'):
+def create_app(model_path=None, answers_path=None):
     """
     Application factory function.
     
     Args:
-        model_path: Path to the trained BERT model
-        answers_path: Path to the answers JSON file
+        model_path: Path to the trained BERT model (defaults to config.MODEL_PATH)
+        answers_path: Path to the answers JSON file (defaults to config.ANSWERS_PATH)
         
     Returns:
         Flask: Configured Flask application
     """
     app = Flask(__name__)
-    app.logger.setLevel(logging.INFO)
+    app.logger.setLevel(getattr(logging, config.LOG_LEVEL))
+    
+    # Use config defaults if not provided
+    model_path = model_path or config.MODEL_PATH
+    answers_path = answers_path or config.ANSWERS_PATH
     
     # Initialize model service and attach to app context
     try:
@@ -125,8 +121,8 @@ def create_app(model_path='/model', answers_path='answers.json'):
                     return render_template('index.html', joke=joke, percentage=percentage, 
                                          comment=comment, emoji=emoji, error=error)
                 
-                if len(joke) > MAX_INPUT_LENGTH:
-                    error = f'Input too long (max {MAX_INPUT_LENGTH} characters)'
+                if len(joke) > config.MAX_INPUT_LENGTH:
+                    error = f'Input too long (max {config.MAX_INPUT_LENGTH} characters)'
                     return render_template('index.html', joke=joke, percentage=percentage, 
                                          comment=comment, emoji=emoji, error=error)
                 
@@ -171,8 +167,8 @@ if __name__ == '__main__':
     
     try:
         app = create_app()
-        # Run Server on Port 8080
-        serve(app, host="0.0.0.0", port=8080)
+        # Run Server with configuration
+        serve(app, host=config.HOST, port=config.PORT)
     except Exception as e:
         print(f'Failed to start application: {e}')
         sys.exit(1)
